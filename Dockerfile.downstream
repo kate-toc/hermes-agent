@@ -8,7 +8,9 @@ LABEL org.opencontainers.image.source="https://github.com/kate-toc/hermes-agent"
       org.opencontainers.image.version="1.0.8-downstream"
 USER root
 RUN python3 -c 'import json; s=json.load(open("/opt/hermes/install-stamp.json")); assert s["commit"]=="a6a705983d77be85fa50121eb5f7768f4f6c321d" and s["baseVersion"]=="1.0.8", "unexpected upstream image"'
-COPY agent/agent_runtime_helpers.py /opt/hermes/agent/agent_runtime_helpers.py
+COPY agent/agent_runtime_helpers.py agent/message_metadata.py /opt/hermes/agent/
+COPY gateway/plugin_cards.py /opt/hermes/gateway/
+COPY session_rules/turns.py /opt/hermes/session_rules/
 COPY hermes_cli/profiles.py hermes_cli/profile_provisioning.py hermes_cli/config_defaults.py /opt/hermes/hermes_cli/
 RUN /opt/hermes/.venv/bin/python /opt/hermes/scripts/write_install_stamp.py --output /opt/hermes/install-stamp.json \
     --commit "${SOURCE_COMMIT}" --base-version 1.0.8 --distance "${SOURCE_DISTANCE}" \

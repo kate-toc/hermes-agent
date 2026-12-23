@@ -2,43 +2,76 @@ name: Downstream regression and image
 on:
   push:
     branches: ['kate/**']
+    tags: ['v*.*.*-k.*']
   pull_request:
     branches: ['kate/**']
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Upstream version tag to publish (empty = tests only)'
+        description: 'Leave empty for a test build (artifact on kate/develop). A bare upstream version requests legacy publication.'
         type: string
         default: ''
 permissions:
   contents: read
+env:
+  BASE_VERSION: '1.0.8'
+  BASE_SHA: a6a705983d77be85fa50121eb5f7768f4f6c321d
 concurrency:
-  group: downstream-${{ github.ref }}
+  group: downstream-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   regression:
+    if: github.repository == 'kate-toc/hermes-agent' && (github.ref_type != 'tag' || (github.event_name == 'push' && github.event.created && !github.event.deleted))
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      version: ${{ steps.artifact.outputs.version }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Admit a downstream tag or a non-publishing rehearsal
+        id: artifact
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/kate/develop' && inputs.release_tag == '')
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$DEFAULT_BRANCH" == kate/develop ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse "refs/tags/v${BASE_VERSION}^{commit}")" == "$BASE_SHA" ]]
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          # An arbitrary merged topic commit is not a release point on develop.
+          git rev-list --first-parent "${BASE_SHA}..origin/kate/develop" | grep -Fx "$GITHUB_SHA"
+          version="sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="$GITHUB_REF_NAME"
+            revision="${version##*-k.}"
+            [[ "$version" == "v${BASE_VERSION}-k.${revision}" && "$revision" =~ ^[1-9][0-9]*$ ]]
+            [[ ${#version} -le 128 ]]
+            [[ "$(git cat-file -t "$GITHUB_REF")" == tag ]]
+            [[ "$(git rev-parse "${GITHUB_REF}^{commit}")" == "$GITHUB_SHA" ]]
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-pm
         with:
           extras: '[]'
           test-environment: 'true'
       - name: Blocking repository checks
-        run: python scripts/check --base a6a705983d77be85fa50121eb5f7768f4f6c321d
+        run: python scripts/check --base "$BASE_SHA"
       - name: Offline regression tests
         run: >-
           scripts/run_tests.sh -j 2
           tests/agent/test_colon_continuation.py tests/agent/test_stall_guards.py
+          tests/agent/test_message_sequence_repair.py tests/agent/test_memory_provider_egress.py
           tests/hermes_cli/test_profile_provisioning.py tests/hermes_cli/test_profiles.py
           tests/hermes_cli/test_profiles_memory_hooks.py tests/hermes_cli/test_web_profile_soul_writes.py
           tests/hermes_cli/test_profile_clone_channels.py tests/hermes_cli/test_profile_gateway_connection_stores.py
   image:
     needs: regression
+    env:
+      BUILD_VERSION: ${{ needs.regression.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -62,16 +95,26 @@ jobs:
       - name: Write immutable source identity
         run: >-
           python scripts/write_install_stamp.py --output install-stamp.json
-          --commit "$GITHUB_SHA" --base-version 1.0.8
-          --distance "$(git rev-list --count a6a705983d77be85fa50121eb5f7768f4f6c321d..HEAD)"
+          --commit "$GITHUB_SHA" --base-version "$BASE_VERSION"
+          --distance "$(git rev-list --count "$BASE_SHA..HEAD")"
           --source ci --distribution docker --update-mechanism external
       - name: Reject profile data in build context
         run: python scripts/ci/check_profile_archive_boundary.py
       - name: Build pinned upstream source overlay
         run: >-
-          docker build -f Dockerfile.downstream --build-arg SOURCE_COMMIT="$GITHUB_SHA"
-          --build-arg SOURCE_DISTANCE="$(git rev-list --count a6a705983d77be85fa50121eb5f7768f4f6c321d..HEAD)"
+          docker build --platform linux/amd64 -f Dockerfile.downstream --build-arg SOURCE_COMMIT="$GITHUB_SHA"
+          --build-arg SOURCE_DISTANCE="$(git rev-list --count "$BASE_SHA..HEAD")"
+          --label "org.opencontainers.image.version=${BUILD_VERSION:-$BASE_VERSION-downstream}"
           -t hermes-downstream:test .
+      - name: Verify image platform, source commit and downstream Python files
+        if: env.BUILD_VERSION != '' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        run: |
+          set -euo pipefail
+          test "$(docker inspect -f '{{.Os}}/{{.Architecture}}' hermes-downstream:test)" = linux/amd64
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' hermes-downstream:test)" = "$GITHUB_SHA"
+          git diff --name-only -z "$BASE_SHA" HEAD -- '*.py' ':(exclude)tests/**' |
+            xargs -0 -r sha256sum -- |
+            docker run --rm -i --network none -w /opt/hermes --entrypoint sha256sum hermes-downstream:test -c -
       - name: Record immutable candidate image identity
         run: >-
           docker image inspect hermes-downstream:test
@@ -91,19 +134,26 @@ jobs:
         env:
           HERMES_TEST_IMAGE: hermes-downstream:test
         run: scripts/run_tests.sh -j 2 tests/docker/
-      - name: Archive the exact tested image for publication (no rebuild)
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+      - name: Archive the exact tested image (no rebuild)
+        if: env.BUILD_VERSION != '' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         run: |
           set -euo pipefail
           mkdir -p release-image
           docker image inspect hermes-downstream:test --format '{{.Id}}' > release-image/image-id.txt
-          docker save hermes-downstream:test | zstd -T0 -3 > release-image/image.tar.zst
+          image=hermes-downstream:test
+          if [[ -n "$BUILD_VERSION" ]]; then
+            image="hermes-downstream:$BUILD_VERSION"
+            docker tag hermes-downstream:test "$image"
+          fi
+          printf '%s\n' "$image" > release-image/image-tag.txt
+          printf '%s\n' "$GITHUB_SHA" > release-image/source-commit.txt
+          docker save "$image" | zstd -T0 -3 > release-image/image.tar.zst
           (cd release-image && sha256sum image.tar.zst > image.tar.zst.sha256)
       - name: Retain the tested release image
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        if: env.BUILD_VERSION != '' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: downstream-release-image
+          name: ${{ env.BUILD_VERSION != '' && format('hermes-linux-amd64-{0}', env.BUILD_VERSION) || 'downstream-release-image' }}
           path: release-image/
           compression-level: 0
           retention-days: 7

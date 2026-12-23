@@ -70,11 +70,30 @@ and explicit publication status, not generic SemVer precedence (the suffix is
 prerelease syntax). Record the upstream tag and SHA, downstream SHA, CI run and
 artifact digests. Deploy only by verified digest, under separate approval.
 
-**Publication is not enabled for this convention yet.** The legacy publisher
-below accepts upstream versions only. Before the first `-k.N` release, separate
-upstream and downstream version inputs, verify the complete backend patch set
-is packaged, and build and verify Desktop separately. Do not substitute a bare
-upstream version or treat a source branch as a published build.
+### Automatic Docker builds (artifact only)
+
+Push one new annotated `v1.0.8-k.N` tag at a time to the fork. The tagged
+commit must contain the [workflow](../.github/workflows/downstream.yml), be
+on the first-parent history of `kate/develop` after the adopted upstream tag,
+and not have a CI-skip marker. Git tags are repository-wide, so the workflow
+checks the commit rather than the branch the operator had checked out. Use a
+positive revision without leading zeros. When upgrading, update `BASE_VERSION`,
+`BASE_SHA` and the Docker overlay together. Never move a tag to retry a build.
+
+The workflow runs regression and Docker integration tests and checks the
+Linux/amd64 image against the changed backend Python files. Download
+`hermes-linux-amd64-<tag>` from the successful Actions run within seven days.
+After extracting the zip, run `sha256sum -c image.tar.zst.sha256` and then
+`zstd -dc image.tar.zst | docker load`. The archive includes `image-tag.txt`,
+`image-id.txt` and `source-commit.txt`. The image is `hermes-downstream:<tag>`.
+This does **not** publish to GHCR, create a GitHub Release, build a Desktop
+installer or deploy. The image uses the upstream prebuilt UI.
+
+For a rehearsal, run **Downstream regression and image** on `kate/develop`
+with `release_tag` **empty**. The artifact and image use `sha-<full-commit>`
+instead of a tag. A nonempty input is the separate legacy publisher below,
+not a way to request a `-k.N` build. Ordinary branch and PR runs do not upload
+an image. Archive and bare upstream tags do not trigger downstream builds.
 
 ## Local patches
 
@@ -87,9 +106,8 @@ upstream version or treat a source branch as a published build.
 4. Session replay keeps plugin notices separate from user prompts (`8ffa4b0bb5`).
 
 The initial port (`9b62d27ad6`) includes the first two patches and the build
-workflow. The current [Docker overlay](../Dockerfile.downstream) copies those
-backend patches only, not the newer session changes. Check Desktop overlay,
-message-sequence repair and provider-egress tests as well as the original suite.
+workflow. The [Docker overlay](../Dockerfile.downstream) includes the backend
+session changes as well. Desktop reconciliation requires a separate UI build.
 
 The default home's `config.yaml` can opt in:
 
@@ -138,7 +156,7 @@ Release notes remove legacy browser tools in favor of browser_exec, move MCP ser
 This describes the [existing workflow](../.github/workflows/downstream.yml),
 not instructions for publishing a `-k.N` release. Its manual `release_tag`
 input is the exact upstream stable tag (for example `v0.23.1`).
-An empty input or ordinary branch/PR CI is tests-only and has no publication job.
+An empty input never publishes; on `kate/develop` it retains a test artifact.
 The workflow validates version and upstream ancestry, runs regressions and Docker
 integration tests, archives the exact tested linux/amd64 image, then loads it in a
 separate publication job. No publication rebuild occurs. The archive is retained
