@@ -1,8 +1,80 @@
-# Thin downstream maintenance
+# Maintaining the kate-toc Hermes fork
 
-The release `kate/candidate-v1.0.8` branch starts at upstream release commit
-`a6a705983d77be85fa50121eb5f7768f4f6c321d`. Publication does not change production. Upstream `main` remains an unmodified
-tracking branch; do not merge it into stable just to move workflow files.
+Start work on **`kate/develop`**, not `main`. Our adopted upstream release is
+[`v1.0.8`](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.8)
+(`a6a705983d77be85fa50121eb5f7768f4f6c321d`). Development started at
+`8ffa4b0bb50b37ae0292069de3b922dd24edd6fb` from `kate/candidate-v1.0.8`.
+That commit already includes both `fix/plugin-card-transcript` changes.
+
+## Branches and daily work
+
+| Branch | What belongs here | How it moves |
+| --- | --- | --- |
+| `main` | Unmodified `NousResearch/hermes-agent:main` | Fast-forward only. Stop on divergence. |
+| `kate/develop` (default) | Adopted stable source plus reviewed downstream work | Feature, fix and stable-upgrade PRs. Never merge rolling `main` or `kate/next` here. |
+| `kate/next` | Compatibility snapshot combining `main` and `kate/develop` | Refresh for testing only. Never publish, deploy or base a feature on it. |
+
+These are the three ongoing branches. Older `kate/stable-*` and `kate/candidate-*`
+refs are historical, not release selectors. There is no moving `kate/stable` branch.
+
+1. Fetch `origin` (the fork). Start `feature/<topic>` or `fix/<topic>` from
+   `origin/kate/develop`. Keep the change and its regression tests together.
+2. Explicitly target `kate-toc/hermes-agent:kate/develop` in the PR, not the
+   parent repository. Review and test the resulting change before merging.
+3. Retire the topic branch after verifying inclusion. Ship on the current base
+   whenever needed; there is no need to wait for another upstream tag.
+
+## Refreshing the compatibility snapshot
+
+Refreshes are manual. No periodic sync is configured by this migration.
+
+1. Fetch the exact upstream `main` SHA. Verify the fork's `main` is its ancestor,
+   fast-forward the fork without force, and read back the published SHA.
+2. For the first snapshot, start at that `main` and merge `kate/develop` without
+   squashing. For subsequent snapshots, merge the new `main` and `kate/develop`
+   tips into `kate/next` in a clean checkout. Do not rewrite shared history.
+3. Resolve compatibility conflicts only on `kate/next`. Check that both input
+   SHAs are ancestors, compare the result to `main`, and run the affected tests.
+   Record any failures against the exact pair of SHAs. A merge is not a test pass.
+4. Port fixes needed on the adopted base through a separate PR to `kate/develop`.
+   Do not merge the snapshot back. The release-pinned Docker overlay is not a
+   compatibility build of rolling upstream source.
+
+## Adopting a stable release
+
+Use the published **non-prerelease** upstream `vX.Y.Z` tag, not a canary, an
+`rc.*` attempt or the current tip of `main`. Verify the tag's peeled commit and
+record it here. Keep shipping on the old base until the upgrade is accepted.
+
+1. Start a temporary `kate/release/vX.Y.Z` at the exact upstream release commit.
+   Merge the current `kate/develop` tip into it, retaining both parents. This
+   carries our changes without cherry-picking upstream development commits or
+   rewriting `kate/develop`. Review the diff **against the new tag**.
+2. Reconcile the patch list below, including fixes made during preparation.
+   Drop a patch only after verifying equivalent upstream behavior. Update the
+   base SHA, version, image digest, packaging inputs and regression coverage.
+3. Reconcile any newer `kate/develop` work and repeat the release gate. After
+   approval, integrate via a history-preserving merge into `kate/develop`, not
+   a squash. Verify the release commit's ancestry and tested tree before retiring
+   the temporary branch. Never promote `kate/next` as a shortcut.
+
+## Downstream release identity
+
+Use immutable annotated tags **`vX.Y.Z-k.N`** on approved, tested downstream
+commits. For example, `v1.0.8-k.1` and `v1.0.8-k.2` share the same upstream
+base; the first revision on `v1.0.9` is `v1.0.9-k.1`. Start at 1, increment
+numerically and never reuse a tag. Leave upstream `vX.Y.Z` tags untouched.
+
+Select the latest approved downstream GitHub Release by the `-k.N` convention
+and explicit publication status, not generic SemVer precedence (the suffix is
+prerelease syntax). Record the upstream tag and SHA, downstream SHA, CI run and
+artifact digests. Deploy only by verified digest, under separate approval.
+
+**Publication is not enabled for this convention yet.** The legacy publisher
+below accepts upstream versions only. Before the first `-k.N` release, separate
+upstream and downstream version inputs, verify the complete backend patch set
+is packaged, and build and verify Desktop separately. Do not substitute a bare
+upstream version or treat a source branch as a published build.
 
 ## Local patches
 
@@ -11,6 +83,13 @@ tracking branch; do not merge it into stable just to move workflow files.
    heuristic: literal answers and requests for input ending in `:` also match.
 2. An optional operator provisioner runs before atomic publication of a new profile.
    Third-party provisioning policy lives outside Hermes core.
+3. Desktop reconciles live plugin cards with transcript pages (`76454b9749`).
+4. Session replay keeps plugin notices separate from user prompts (`8ffa4b0bb5`).
+
+The initial port (`9b62d27ad6`) includes the first two patches and the build
+workflow. The current [Docker overlay](../Dockerfile.downstream) copies those
+backend patches only, not the newer session changes. Check Desktop overlay,
+message-sequence repair and provider-egress tests as well as the original suite.
 
 The default home's `config.yaml` can opt in:
 
@@ -35,15 +114,11 @@ plugin admission for dependencies, not runtime pip installs.
 
 ## Release gate
 
-Routine CI uses standard GitHub-hosted runners and synthetic fixtures, without
-model API keys, production state, LAN access or deployment credentials. Image
-creation uses the upstream Dockerfile and canonical install-stamp writer. Only
-downstream workflows are enabled; upstream publication and paid runners stay off.
-
-New upstream releases prepare candidates, never replace production automatically.
-Fetch tags, select an exact release commit, rebase the small commits, resolve
-conflicts, and rerun regression and Docker integration tests. Review the source
-SHA and resulting image digest. A clean rebase is not acceptance.
+Run downstream CI on standard GitHub-hosted runners with synthetic fixtures,
+without model API keys, production state, LAN access or deployment credentials.
+Run regression and Docker integration tests, verify the source SHA, install
+stamp and image digest, and check affected Desktop behavior. A clean merge
+alone is not acceptance. Do not enable upstream publishing or paid runners.
 
 Promotion stays outside public CI: verify architecture and source identity; run
 isolated smoke checks; quiesce writers; fully verify a consistent protected state
@@ -58,10 +133,11 @@ The profile patch preserves upstream initialization, SOUL content, clone vault-k
 
 Release notes remove legacy browser tools in favor of browser_exec, move MCP serving to the mcp-serve plugin, and add opt-in Webapp/plugin updates/compaction features. Do not enable these or migrate production configuration during preparation. Security notes cover redaction, approval state, URL/A2A checks and unattended shell-hook handling.
 
-## GHCR release publication (authorized 2026-11-08)
+## Legacy GHCR publication (2026-11-08)
 
-After source review, dispatch `downstream.yml` on the reviewed downstream branch
-with `release_tag` set to the exact upstream stable tag (for example `v0.23.1`).
+This describes the [existing workflow](../.github/workflows/downstream.yml),
+not instructions for publishing a `-k.N` release. Its manual `release_tag`
+input is the exact upstream stable tag (for example `v0.23.1`).
 An empty input or ordinary branch/PR CI is tests-only and has no publication job.
 The workflow validates version and upstream ancestry, runs regressions and Docker
 integration tests, archives the exact tested linux/amd64 image, then loads it in a
@@ -74,8 +150,7 @@ existing image fails closed. No moving latest/stable aliases are published.
 The GitHub release `downstream/<upstream-tag>` points to our patched commit and
 attaches `release.json` with the registry digest, image ID, source and CI run.
 Inherited upstream Git tags remain untouched (they identify upstream source,
-not the patched downstream image). Only the downstream workflow is enabled;
-upstream publication and paid runners remain disabled.
+not the patched downstream image).
 
 Verify GHCR visibility and an anonymous pull by immutable digest before accepting
 a release. Never substitute a local Docker image ID for the registry digest.
