@@ -65,12 +65,12 @@ commits. For example, `v1.0.8-k.1` and `v1.0.8-k.2` share the same upstream
 base; the first revision on `v1.0.9` is `v1.0.9-k.1`. Start at 1, increment
 numerically and never reuse a tag. Leave upstream `vX.Y.Z` tags untouched.
 
-Select the latest approved downstream GitHub Release by the `-k.N` convention
-and explicit publication status, not generic SemVer precedence (the suffix is
-prerelease syntax). Record the upstream tag and SHA, downstream SHA, CI run and
-artifact digests. Deploy only by verified digest, under separate approval.
+Select an approved downstream version by its `-k.N` tag and verified GHCR
+digest, not generic SemVer precedence (the suffix is prerelease syntax).
+The Git tag identifies source; a successful publication identifies the image.
+Deploy only by verified digest, under separate approval.
 
-### Automatic Docker builds (artifact only)
+### Automatic Docker builds and GHCR publication
 
 Push one new annotated `v1.0.8-k.N` tag at a time to the fork. The tagged
 commit must contain the [workflow](../.github/workflows/downstream.yml), be
@@ -86,12 +86,35 @@ Linux/amd64 image against the changed backend Python files. Download
 After extracting the zip, run `sha256sum -c image.tar.zst.sha256` and then
 `zstd -dc image.tar.zst | docker load`. The archive includes `image-tag.txt`,
 `image-id.txt` and `source-commit.txt`. The image is `hermes-downstream:<tag>`.
-This does **not** publish to GHCR, create a GitHub Release, build a Desktop
-installer or deploy. The image uses the upstream prebuilt UI.
+The image uses the upstream prebuilt UI. Neither workflow creates a GitHub
+Release, builds a Desktop installer or deploys to production.
+
+After a successful downstream tag push build, [Publish downstream Docker
+image](../.github/workflows/downstream-ghcr.yml) loads the tested artifact
+without rebuilding. It checks the originating run, annotated tag, first-parent
+history, archive digest, image ID, platform and source labels. It publishes to
+`ghcr.io/kate-toc/hermes-agent` under three names for the same image:
+
+- `v1.0.8-k.1` (example Git tag)
+- `1.0.8-k.1` (without the `v`)
+- `sha-<full-downstream-commit>` (not the upstream SHA or tag object ID)
+
+No `latest` or `stable` alias moves. Use a distinct commit for each revision:
+the version label changes the image, so a second release of the same SHA would
+collide with its immutable SHA alias. Existing aliases must match before any
+missing ones are pushed. The publisher verifies a common registry digest and
+an anonymous pull by digest. The job summary links the tested build.
+
+For recovery within the artifact retention window, run **Publish downstream
+Docker image** from `kate/develop` with `build_run` set to the **original
+successful tag build run ID**, not the publisher run ID. Check existing aliases
+first. Never move the Git tag or rebuild just to repeat publication. A failed
+verification can follow a successful push; reconcile the registry before retrying.
 
 For a rehearsal, run **Downstream regression and image** on `kate/develop`
 with `release_tag` **empty**. The artifact and image use `sha-<full-commit>`
-instead of a tag. A nonempty input is the separate legacy publisher below,
+instead of a tag. This manual build never triggers automatic publication.
+A nonempty input is the separate legacy publisher below,
 not a way to request a `-k.N` build. Ordinary branch and PR runs do not upload
 an image. Archive and bare upstream tags do not trigger downstream builds.
 
