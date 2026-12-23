@@ -10,7 +10,8 @@ from typing import overload, Any, List, Mapping, MutableMapping, Optional, TypeV
 
 from session_rules.turns import (
     ABSORBED_MESSAGE_UIDS, INFLIGHT_TASK_RESTATEMENT, MERGED_DURABLE_ROWS, MERGED_TURN_PREFIX, MERGED_TURN_SPANS, MESSAGE_UID,
-    RETIRED_DURABLE_ROWS, TOOL_CALL_UIDS, TURN_TOKEN, TYPED_ASK, UNNAMED_DURABLE_ROWS, WITHHELD_PROMPT,
+    PLUGIN_CARD_DISPLAY_KIND, RETIRED_DURABLE_ROWS, TOOL_CALL_UIDS, TURN_TOKEN, TYPED_ASK,
+    UNNAMED_DURABLE_ROWS, WITHHELD_PROMPT,
     _display_metadata_str, index_tool_call_uids, resolve_tool_call_uid, stamp_message_uid, withheld_prompt_text,
 )
 
@@ -221,6 +222,9 @@ def replay_metadata_fields(msg: Mapping[str, Any]) -> dict:
     """``scaffolding_replay_fields`` plus the typed-ask stamp (``previous_message`` must not read a
     multimodal turn's flattened injected context back)."""
     fields = scaffolding_replay_fields(msg)
+    # Gateway replay needs the merge boundary, not the plugin's display text or directive.
+    if msg.get("display_kind") == PLUGIN_CARD_DISPLAY_KIND:
+        fields["display_kind"] = PLUGIN_CARD_DISPLAY_KIND
     if (typed := typed_ask_text(msg)) is not None:
         fields["display_metadata"] = {**fields.get("display_metadata", {}), TYPED_ASK: typed}
     return fields
