@@ -22,6 +22,7 @@ import {
   swapPageRowsCutByTheBoundaryForLiveCopy
 } from '@/app/chat/transcript-receipt-turns'
 import { transcriptRowIds } from '@/app/session/hooks/use-session-actions/pending-turn-identity'
+import { withoutStoredPluginCards } from '@/app/session/hooks/use-session-actions/plugin-card-overlay'
 import { getOlderSessionMessages, getSessionMessages, type ProfileScope } from '@/hermes'
 import { type ChatMessage, chatMessageText, heldSubmissionIds, toChatMessages } from '@/lib/chat-messages'
 import {
@@ -114,14 +115,15 @@ function retiredOptimisticUserIndices(existing: ChatMessage[], olderPage: ChatMe
   return retired
 }
 
-export function mergeOlderTranscriptPage(existing: ChatMessage[], olderPage: ChatMessage[]): ChatMessage[] {
+export function mergeOlderTranscriptPage(held: ChatMessage[], olderPage: ChatMessage[]): ChatMessage[] {
   // Backfill only makes sense under an already-hydrated tail. An empty store
   // here means the session was swapped or wiped mid-fetch; prepending would
   // paint the older page as the whole conversation.
-  if (existing.length === 0 || olderPage.length === 0) {
-    return existing
+  if (held.length === 0 || olderPage.length === 0) {
+    return held
   }
 
+  const existing = withoutStoredPluginCards(olderPage, held, 'paging')
   const retired = retiredOptimisticUserIndices(existing, olderPage)
 
   const existingRowIndices = new Map<number, number>()
@@ -316,7 +318,7 @@ export function mergeNewerTranscriptPage(held: ChatMessage[], fetched: ChatMessa
     return held
   }
 
-  const { existing, newerPage } = joinBoundaryToolResults(held, fetched)
+  const { existing, newerPage } = joinBoundaryToolResults(withoutStoredPluginCards(fetched, held, 'paging'), fetched)
   const existingRowIds = new Set<number>()
   const existingIds = new Set<string>()
   const existingPartRowIds = new Set<number>()
@@ -607,11 +609,12 @@ function mergeOverlappingTail(previous: ChatMessage[], refreshedTail: ChatMessag
   return [...stored, ...refreshedTrailing, ...previousTrailing, ...unplaced]
 }
 
-export function graftRefreshedTailOntoBackfill(refreshedTail: ChatMessage[], previous: ChatMessage[]): ChatMessage[] {
-  if (refreshedTail.length === 0 || previous.length === 0) {
+export function graftRefreshedTailOntoBackfill(refreshedTail: ChatMessage[], held: ChatMessage[]): ChatMessage[] {
+  if (refreshedTail.length === 0 || held.length === 0) {
     return refreshedTail
   }
 
+  const previous = withoutStoredPluginCards(refreshedTail, held, 'paging')
   // The first rendered message can be a page-local tool fold whose id is not
   // durable. Anchor on the first shared persisted row anywhere in the page.
   const refreshedRowIds = durableRowIds(refreshedTail)
