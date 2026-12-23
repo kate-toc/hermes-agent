@@ -1,0 +1,186 @@
+# Maintaining the kate-toc Hermes fork
+
+Start work on **`kate/develop`**, not `main`. Our adopted upstream release is
+[`v1.0.8`](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.8)
+(`a6a705983d77be85fa50121eb5f7768f4f6c321d`). Development started at
+`8ffa4b0bb50b37ae0292069de3b922dd24edd6fb` from `kate/candidate-v1.0.8`.
+That commit already includes both `fix/plugin-card-transcript` changes.
+
+## Branches and daily work
+
+| Branch | What belongs here | How it moves |
+| --- | --- | --- |
+| `main` | Unmodified `NousResearch/hermes-agent:main` | Fast-forward only. Stop on divergence. |
+| `kate/develop` (default) | Adopted stable source plus reviewed downstream work | Feature, fix and stable-upgrade PRs. Never merge rolling `main` or `kate/next` here. |
+| `kate/next` | Compatibility snapshot combining `main` and `kate/develop` | Refresh for testing only. Never publish, deploy or base a feature on it. |
+
+These are the three ongoing branches. Older `kate/stable-*` and `kate/candidate-*`
+refs are historical, not release selectors. There is no moving `kate/stable` branch.
+
+1. Fetch `origin` (the fork). Start `feature/<topic>` or `fix/<topic>` from
+   `origin/kate/develop`. Keep the change and its regression tests together.
+2. Explicitly target `kate-toc/hermes-agent:kate/develop` in the PR, not the
+   parent repository. Review and test the resulting change before merging.
+3. Retire the topic branch after verifying inclusion. Ship on the current base
+   whenever needed; there is no need to wait for another upstream tag.
+
+## Refreshing the compatibility snapshot
+
+Refreshes are manual. No periodic sync is configured by this migration.
+
+1. Fetch the exact upstream `main` SHA. Verify the fork's `main` is its ancestor,
+   fast-forward the fork without force, and read back the published SHA.
+2. For the first snapshot, start at that `main` and merge `kate/develop` without
+   squashing. For subsequent snapshots, merge the new `main` and `kate/develop`
+   tips into `kate/next` in a clean checkout. Do not rewrite shared history.
+3. Resolve compatibility conflicts only on `kate/next`. Check that both input
+   SHAs are ancestors, compare the result to `main`, and run the affected tests.
+   Record any failures against the exact pair of SHAs. A merge is not a test pass.
+4. Port fixes needed on the adopted base through a separate PR to `kate/develop`.
+   Do not merge the snapshot back. The release-pinned Docker overlay is not a
+   compatibility build of rolling upstream source.
+
+## Adopting a stable release
+
+Use the published **non-prerelease** upstream `vX.Y.Z` tag, not a canary, an
+`rc.*` attempt or the current tip of `main`. Verify the tag's peeled commit and
+record it here. Keep shipping on the old base until the upgrade is accepted.
+
+1. Start a temporary `kate/release/vX.Y.Z` at the exact upstream release commit.
+   Merge the current `kate/develop` tip into it, retaining both parents. This
+   carries our changes without cherry-picking upstream development commits or
+   rewriting `kate/develop`. Review the diff **against the new tag**.
+2. Reconcile the patch list below, including fixes made during preparation.
+   Drop a patch only after verifying equivalent upstream behavior. Update the
+   base SHA, version, image digest, packaging inputs and regression coverage.
+3. Reconcile any newer `kate/develop` work and repeat the release gate. After
+   approval, integrate via a history-preserving merge into `kate/develop`, not
+   a squash. Verify the release commit's ancestry and tested tree before retiring
+   the temporary branch. Never promote `kate/next` as a shortcut.
+
+## Downstream release identity
+
+Use immutable annotated tags **`vX.Y.Z-k.N`** on approved, tested downstream
+commits. For example, `v1.0.8-k.1` and `v1.0.8-k.2` share the same upstream
+base; the first revision on `v1.0.9` is `v1.0.9-k.1`. Start at 1, increment
+numerically and never reuse a tag. Leave upstream `vX.Y.Z` tags untouched.
+
+Select the latest approved downstream GitHub Release by the `-k.N` convention
+and explicit publication status, not generic SemVer precedence (the suffix is
+prerelease syntax). Record the upstream tag and SHA, downstream SHA, CI run and
+artifact digests. Deploy only by verified digest, under separate approval.
+
+**Publication is not enabled for this convention yet.** The legacy publisher
+below accepts upstream versions only. Before the first `-k.N` release, separate
+upstream and downstream version inputs, verify the complete backend patch set
+is packaged, and build and verify Desktop separately. Do not substitute a bare
+upstream version or treat a source branch as a published build.
+
+## Local patches
+
+1. Trailing ASCII `:` requests continuation at any length. Existing caller gates
+   and the shared two-nudge limit are unchanged. Punctuation is deliberately a
+   heuristic: literal answers and requests for input ending in `:` also match.
+2. An optional operator provisioner runs before atomic publication of a new profile.
+   Third-party provisioning policy lives outside Hermes core.
+3. Desktop reconciles live plugin cards with transcript pages (`76454b9749`).
+4. Session replay keeps plugin notices separate from user prompts (`8ffa4b0bb5`).
+
+The initial port (`9b62d27ad6`) includes the first two patches and the build
+workflow. The current [Docker overlay](../Dockerfile.downstream) copies those
+backend patches only, not the newer session changes. Check Desktop overlay,
+message-sequence repair and provider-egress tests as well as the original suite.
+
+The default home's `config.yaml` can opt in:
+
+```yaml
+profiles:
+  provision_command: ["/absolute/path/to/python", "/absolute/path/to/provision.py"]
+  provision_timeout: 60
+```
+
+The executable path must be absolute. No shell interpolation occurs. The command
+receives schema-1 JSON on stdin with `name`, `staging_home`, `destination_home`,
+`default_home` and nullable `source_home`. Its cwd and `HERMES_HOME` point to the
+hidden staging directory. It must finish before the timeout (maximum 300 seconds).
+Exit zero means provisioned; failure/timeout aborts creation and removes staging.
+Output is discarded because provider setup may handle credentials. Do not put
+credentials in argv. Existing profiles, imports and renames are not provisioned.
+
+Provisioners must be idempotent. They may leave an external resource after an
+interruption; retry should reconcile it, never delete someone else's resource.
+Do not start profile services or publish staging inside the command. Use supported
+plugin admission for dependencies, not runtime pip installs.
+
+## Release gate
+
+Run downstream CI on standard GitHub-hosted runners with synthetic fixtures,
+without model API keys, production state, LAN access or deployment credentials.
+Run regression and Docker integration tests, verify the source SHA, install
+stamp and image digest, and check affected Desktop behavior. A clean merge
+alone is not acceptance. Do not enable upstream publishing or paid runners.
+
+Promotion stays outside public CI: verify architecture and source identity; run
+isolated smoke checks; quiesce writers; fully verify a consistent protected state
+backup; preserve runtime config and secrets; deploy by immutable digest; verify
+authentication, tools, supervision and state integrity. Keep the previous image
+and compatible backup. Retire startup patching only after verifying the built-in
+behavior. Never restore state over live writers.
+
+## Prior v0.23.0 compatibility review
+
+The profile patch preserves upstream initialization, SOUL content, clone vault-key cleanup, and memory-provider notifications. Provisioning runs inside the staging/publication helper before atomic rename. The overlay includes the initialization sibling. The upstream image digest is independently hashed and its install stamp matches the exact release commit/version; its legacy image-provenance version is 0.0.0, so install-stamp identity is authoritative.
+
+Release notes remove legacy browser tools in favor of browser_exec, move MCP serving to the mcp-serve plugin, and add opt-in Webapp/plugin updates/compaction features. Do not enable these or migrate production configuration during preparation. Security notes cover redaction, approval state, URL/A2A checks and unattended shell-hook handling.
+
+## Legacy GHCR publication (2026-11-08)
+
+This describes the [existing workflow](../.github/workflows/downstream.yml),
+not instructions for publishing a `-k.N` release. Its manual `release_tag`
+input is the exact upstream stable tag (for example `v0.23.1`).
+An empty input or ordinary branch/PR CI is tests-only and has no publication job.
+The workflow validates version and upstream ancestry, runs regressions and Docker
+integration tests, archives the exact tested linux/amd64 image, then loads it in a
+separate publication job. No publication rebuild occurs. The archive is retained
+for seven days; GHCR is the durable release artifact.
+
+Images: `ghcr.io/kate-toc/hermes-agent:<upstream-tag>`, the same version without
+`v`, and `sha-<full-downstream-commit>`. Version tags are immutable: a differing
+existing image fails closed. No moving latest/stable aliases are published.
+The GitHub release `downstream/<upstream-tag>` points to our patched commit and
+attaches `release.json` with the registry digest, image ID, source and CI run.
+Inherited upstream Git tags remain untouched (they identify upstream source,
+not the patched downstream image).
+
+Verify GHCR visibility and an anonymous pull by immutable digest before accepting
+a release. Never substitute a local Docker image ID for the registry digest.
+Image publication is not production promotion; all production gates above remain.
+
+Docker containerd-backed stores may identify the image by its OCI index digest,
+not the config digest. Registry verification must support both OCI indexes and
+single-image manifests; `docker manifest inspect --verbose` is an array for an
+index. Use Buildx's root manifest digest rather than indexing that array as an
+object. If publication succeeds but later receipt verification fails, reconcile
+registry tags and source identity before retrying. A failed Actions run alone is
+not proof that a registry push failed. Rerun only failed publication jobs while
+the tested artifact remains available; never rebuild just to repair a receipt.
+
+## v0.23.1 compatibility review
+
+Exact upstream source: 3b421578588243f920886e6fe79a6faa87ea026e. All thin
+downstream commits cherry-picked without conflicts. Upstream profile gateway
+credential-store scrubbing and memory-provider alias validation are retained.
+The pinned upstream image install stamp matches this commit and version.
+The plugin catalog cap increases to 16 MiB; config schema is 53. No plugin
+or configuration migration or production activation is part of publication.
+The canonical release run also performs an anonymous GHCR pull.
+
+## v1.0.3
+
+Provision only on create, after layout and before upstream publish_staging.
+Keep racing-create errors, vault cleanup, and import/rename behavior intact.
+
+## v1.0.7
+
+Both patches apply without conflicts. Verify the pinned upstream image's
+install stamp before overlaying the downstream files and writing a new stamp.

@@ -13,9 +13,11 @@ import json
 
 import pytest
 
-from persistence.conversation.messages import CONTENT_JSON_PREFIX
+from agent.message_metadata import without_persistence_fields
+from persistence.conversation.messages import CONTENT_JSON_PREFIX, ConversationRequest
 from run_agent import AIAgent
 from tests.fixtures.storage_holder import raw_holder
+from tests.fixtures.storage_read import conversation
 from tests.fixtures.storage_seed import seed_messages, seed_session
 from tests.gateway.fixtures.storage_handles import close_storage_handles, storage_handle
 
@@ -72,6 +74,35 @@ def test_repair_preserves_user_content_when_one_side_empty():
     AIAgent._repair_message_sequence(agent, messages)
 
     assert messages == [{"role": "user", "content": "real message"}]
+
+
+@pytest.mark.parametrize("gateway", [False, True], ids=["store-read", "gateway-replay"])
+def test_plugin_cards_merge_only_on_the_provider_copy(tmp_path, gateway):
+    from gateway.run import _build_gateway_agent_history
+
+    store = storage_handle(tmp_path)
+    sid = seed_session(store, "card-session", "cli")
+    contents = ["first", "[example posted a card 0123456789abcdef]", "[example posted a card fedcba9876543210]", "next"]
+    rows = [{"role": "user", "content": text} for text in contents]
+    for index in (1, 2):
+        rows[index].update(display_kind="plugin_card", display_metadata={
+            "display_text": "display only", "plugin_card": {"plugin_id": "example", "card_id": str(index)},
+        })
+    ids = seed_messages(store, sid, *rows)
+    messages = conversation(store, sid, ConversationRequest(repair_alternation=not gateway, include_row_ids=True))
+    if gateway:
+        messages, _ = _build_gateway_agent_history(messages)
+        assert "display only" not in repr(messages)
+    else:
+        assert [m["_row_id"] for m in messages] == ids
+        assert messages[1]["display_metadata"] == rows[1]["display_metadata"]
+
+    assert AIAgent._repair_message_sequence(_bare_agent(), messages) == 0
+    assert [m.get("display_kind") for m in messages] == [None, "plugin_card", "plugin_card", None]
+    wire = AIAgent._drop_thinking_only_and_merge_users([without_persistence_fields(m) for m in messages])
+    assert [(m["role"], m["content"]) for m in wire] == [("user", "\n\n".join(contents))]
+    assert "display only" not in repr(wire)
+    assert [m["content"] for m in messages] == contents
 
 
 def test_repair_marker_user_merge_keeps_plain_row_addressable():

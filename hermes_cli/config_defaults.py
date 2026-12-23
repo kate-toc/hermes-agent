@@ -1,7 +1,5 @@
-"""Default configuration data for Hermes Agent: DEFAULT_CONFIG and OPTIONAL_ENV_VARS.
-
-Pure-data leaf module — must not import from hermes_cli.config. Comments are the user-facing
-docs of config.yaml.
+"""DEFAULT_CONFIG and OPTIONAL_ENV_VARS; comments document config.yaml for users.
+Pure-data leaf module — must not import from hermes_cli.config.
 """
 
 from typing import Any
@@ -27,6 +25,7 @@ DEFAULT_VERCEL_IMAGE = "vercel/sandbox/universal:latest"
 LEGACY_VERCEL_RUNTIME = "node24"  # the seeded pre-49 default, never a user choice
 
 DEFAULT_CONFIG: dict[str, Any] = {
+    "profiles": {"provision_command": [], "provision_timeout": 60},
     "model": "",
     "providers": {},
     "fallback_providers": [],
