@@ -14,8 +14,8 @@ on:
 permissions:
   contents: read
 env:
-  BASE_VERSION: '1.0.8'
-  BASE_SHA: a6a705983d77be85fa50121eb5f7768f4f6c321d
+  BASE_VERSION: '1.1.0'
+  BASE_SHA: 064c0c9df2d1df27a813b5978bcd11fd757dcb2d
 concurrency:
   group: downstream-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -65,6 +65,8 @@ jobs:
           scripts/run_tests.sh -j 2
           tests/agent/test_colon_continuation.py tests/agent/test_stall_guards.py
           tests/agent/test_message_sequence_repair.py tests/agent/test_memory_provider_egress.py
+          tests/agent/test_review_signals.py tests/agent/test_memory_tool_ownership.py
+          tests/agent/test_context_engine_host_contract.py tests/gateway/test_plugin_cards.py
           tests/hermes_cli/test_profile_provisioning.py tests/hermes_cli/test_profiles.py
           tests/hermes_cli/test_profiles_memory_hooks.py tests/hermes_cli/test_web_profile_soul_writes.py
           tests/hermes_cli/test_profile_clone_channels.py tests/hermes_cli/test_profile_gateway_connection_stores.py
@@ -107,11 +109,18 @@ jobs:
           --label "org.opencontainers.image.version=${BUILD_VERSION:-$BASE_VERSION-downstream}"
           -t hermes-downstream:test .
       - name: Verify image platform, source commit and downstream Python files
-        if: env.BUILD_VERSION != '' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        if: startsWith(github.ref, 'refs/heads/kate/release/') || env.BUILD_VERSION != '' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         run: |
           set -euo pipefail
           test "$(docker inspect -f '{{.Os}}/{{.Architecture}}' hermes-downstream:test)" = linux/amd64
           test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' hermes-downstream:test)" = "$GITHUB_SHA"
+          docker run --rm --network none --entrypoint python3 hermes-downstream:test -c '
+          import json, sys
+          stamp = json.load(open("/opt/hermes/install-stamp.json"))
+          marker = json.load(open("/etc/hermes/image-provenance.json"))
+          assert stamp["commit"] == marker["revision"] == sys.argv[1]
+          assert stamp["baseVersion"] == marker["version"] == sys.argv[2]
+          ' "$GITHUB_SHA" "$BASE_VERSION"
           git diff --name-only -z "$BASE_SHA" HEAD -- '*.py' ':(exclude)tests/**' |
             xargs -0 -r sha256sum -- |
             docker run --rm -i --network none -w /opt/hermes --entrypoint sha256sum hermes-downstream:test -c -

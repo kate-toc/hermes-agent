@@ -1,10 +1,10 @@
 # Maintaining the kate-toc Hermes fork
 
-Start work on **`kate/develop`**, not `main`. Our adopted upstream release is
-[`v1.0.8`](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.8)
-(`a6a705983d77be85fa50121eb5f7768f4f6c321d`). Development started at
-`8ffa4b0bb50b37ae0292069de3b922dd24edd6fb` from `kate/candidate-v1.0.8`.
-That commit already includes both `fix/plugin-card-transcript` changes.
+Start work on **`kate/develop`**, not `main`. This tree targets upstream
+[`v1.1.0`](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.0)
+(`064c0c9df2d1df27a813b5978bcd11fd757dcb2d`). The release branch carries
+`kate/develop` at `19575bd658608d15b80a1baac3aef6d964935ee1` from v1.0.8.
+The branch alone does not change the adopted base or the deployed image.
 
 ## Branches and daily work
 
@@ -61,8 +61,8 @@ record it here. Keep shipping on the old base until the upgrade is accepted.
 ## Downstream release identity
 
 Use immutable annotated tags **`vX.Y.Z-k.N`** on approved, tested downstream
-commits. For example, `v1.0.8-k.1` and `v1.0.8-k.2` share the same upstream
-base; the first revision on `v1.0.9` is `v1.0.9-k.1`. Start at 1, increment
+commits. For example, `v1.1.0-k.1` and `v1.1.0-k.2` share the same upstream
+base; the first revision on `v1.1.1` is `v1.1.1-k.1`. Start at 1, increment
 numerically and never reuse a tag. Leave upstream `vX.Y.Z` tags untouched.
 
 Select an approved downstream version by its `-k.N` tag and verified GHCR
@@ -72,7 +72,7 @@ Deploy only by verified digest, under separate approval.
 
 ### Automatic Docker builds and GHCR publication
 
-Push one new annotated `v1.0.8-k.N` tag at a time to the fork. The tagged
+Push one new annotated `v1.1.0-k.N` tag at a time to the fork. The tagged
 commit must contain the [workflow](../.github/workflows/downstream.yml), be
 on the first-parent history of `kate/develop` after the adopted upstream tag,
 and not have a CI-skip marker. Git tags are repository-wide, so the workflow
@@ -95,8 +95,8 @@ without rebuilding. It checks the originating run, annotated tag, first-parent
 history, archive digest, image ID, platform and source labels. It publishes to
 `ghcr.io/kate-toc/hermes-agent` under three names for the same image:
 
-- `v1.0.8-k.1` (example Git tag)
-- `1.0.8-k.1` (without the `v`)
+- `v1.1.0-k.1` (example Git tag)
+- `1.1.0-k.1` (without the `v`)
 - `sha-<full-downstream-commit>` (not the upstream SHA or tag object ID)
 
 No `latest` or `stable` alias moves. Use a distinct commit for each revision:
@@ -167,6 +167,19 @@ backup; preserve runtime config and secrets; deploy by immutable digest; verify
 authentication, tools, supervision and state integrity. Keep the previous image
 and compatible backup. Retire startup patching only after verifying the built-in
 behavior. Never restore state over live writers.
+
+## v1.1.0 upgrade
+
+Retain all four patches. Replay needs both upstream `TOOL_CALL_UID` and
+downstream `PLUGIN_CARD_DISPLAY_KIND`. Desktop's new live assistant matching
+does not replace plugin-card matching by plugin and card ID. Run the Desktop
+`plugin-card` and `transcript-backfill` tests and typecheck separately.
+
+The upstream Linux/amd64 manifest is pinned in `Dockerfile.downstream`.
+Its install stamp identifies v1.1.0, but its legacy image marker reports 1.0.6.
+Use the verified stamp's base version for the downstream marker. Release-branch
+pushes verify both records and the Python overlay without uploading or publishing.
+Before a tag build, verify the fork mirrors the upstream `v1.1.0` tag unchanged.
 
 ## Prior v0.23.0 compatibility review
 
