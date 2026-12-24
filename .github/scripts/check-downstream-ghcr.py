@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 WORKFLOW = Path(__file__).parents[1] / 'workflows/downstream-ghcr.yml'
-DOCKER = r'''#!/bin/bash
+DOCKER = r'''#!/usr/bin/env bash
 set -eu
 case "$1 $2" in
   'buildx imagetools')
@@ -59,13 +59,20 @@ esac
 '''
 
 
+def link_tools(directory: Path, *tools: str) -> None:
+    for tool in ('bash', 'jq', 'grep', *tools):
+        executable = shutil.which(tool)
+        if executable is None:
+            raise FileNotFoundError(tool)
+        (directory / tool).symlink_to(executable)
+
+
 class Publication(unittest.TestCase):
     def publish(self, current='', fault='', success=True, classic=False, promoted=True):
         job = yaml.safe_load(WORKFLOW.read_text())['jobs']['publish']
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            for tool in ('jq', 'grep', 'sort', 'mktemp', 'cat', 'sha256sum'):
-                (d / tool).symlink_to(shutil.which(tool))
+            link_tools(d, 'sort', 'mktemp', 'cat', 'sha256sum')
             (d / 'docker').write_text(DOCKER)
             (d / 'docker').chmod(0o700)
             config, old = ('sha256:' + c * 64 for c in 'ab')
@@ -84,7 +91,7 @@ class Publication(unittest.TestCase):
                        GITHUB_REPOSITORY='kate-toc/hermes-agent', BUILD_RUN='1',
                        GITHUB_STEP_SUMMARY=str(d / 'summary'))
             result = subprocess.run(['/bin/bash', '-ec', job['steps'][-1]['run']], cwd=d,
-                                    env=env, capture_output=True, text=True, timeout=10)
+                                    env=env, capture_output=True, text=True, check=False, timeout=10)
             self.assertEqual(result.returncode == 0, success, result.stderr)
             self.assertEqual(output.read_text(), f'digest={root}\n' if success and promoted else '')
             return (d / 'events').read_text().splitlines() if (d / 'events').exists() else []
@@ -112,7 +119,7 @@ class Publication(unittest.TestCase):
         for job in jobs.values():
             for step in job['steps']:
                 if 'run' in step:
-                    subprocess.run(['/bin/bash', '-n'], input=step['run'], text=True, check=True)
+                    subprocess.run(['/bin/bash', '-n'], input=step['run'], text=True, check=True, timeout=10)
         receipt = jobs['receipt']
         self.assertEqual(receipt['permissions'], {})
         self.assertEqual(receipt['needs'], ['admission', 'publish'])
@@ -134,10 +141,9 @@ class Publication(unittest.TestCase):
                    conclusion='success', path='.github/workflows/downstream.yml', head_branch=tag, head_sha=sha)
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            for tool in ('jq', 'grep'):
-                (d / tool).symlink_to(shutil.which(tool))
+            link_tools(d)
             (d / 'run.json').write_text(json.dumps(run))
-            (d / 'git').write_text('''#!/bin/bash
+            (d / 'git').write_text('''#!/usr/bin/env bash
 case ${3:-} in
   cat-file) echo tag ;;
   rev-parse|rev-list) echo "$COMMIT" ;;
