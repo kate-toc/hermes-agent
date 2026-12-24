@@ -93,23 +93,49 @@ After a successful downstream tag push build, [Publish downstream Docker
 image](../.github/workflows/downstream-ghcr.yml) loads the tested artifact
 without rebuilding. It checks the originating run, annotated tag, first-parent
 history, archive digest, image ID, platform and source labels. It publishes to
-`ghcr.io/kate-toc/hermes-agent` under three names for the same image:
+`ghcr.io/kate-toc/hermes-agent` under three immutable names for the same image:
 
 - `v1.1.0-k.1` (example Git tag)
 - `1.1.0-k.1` (without the `v`)
 - `sha-<full-downstream-commit>` (not the upstream SHA or tag object ID)
 
-No `latest` or `stable` alias moves. Use a distinct commit for each revision:
+Use a distinct commit for each revision:
 the version label changes the image, so a second release of the same SHA would
 collide with its immutable SHA alias. Existing aliases must match before any
 missing ones are pushed. The publisher verifies a common registry digest and
-an anonymous pull by digest. The job summary links the tested build.
+an anonymous pull by digest. It checks the raw manifest bytes against the root
+digest and the pulled image ID against the tested artifact. The job summary
+links the tested build.
+
+Only then does the publisher advance `ghcr.io/kate-toc/hermes-agent:latest`
+to that exact digest and read it back. Poll `latest` for discovery; pin the
+verified digest for deployment or rollback. No `stable` alias is published.
+The trusted `kate/develop` publisher queues releases together. It compares
+`(X, Y, Z, N)` numerically, not by completion time. An older retry can repair
+immutable names without rewinding `latest`; a matching digest needs no push.
+Only an explicit missing `latest` permits initialization. If the current image
+cannot be tied to its downstream version tag, stop and reconcile it. Do not
+delete `latest` or write it outside this workflow: the queue protects only
+cooperating publishers. For an offline check with Bash, GNU sort, jq and PyYAML,
+run `python3 .github/scripts/check-downstream-ghcr.py` (Docker is stubbed).
+
+For public verification, find `Publish downstream build BUILD_ID` in the trusted
+`kate/develop` publisher workflow. Require a successful run with successful
+`admission`, `publish` and `receipt BUILD_ID TAG SHA sha256:HEX` jobs in the
+same attempt. The receipt job name uses single spaces, the original decimal
+build run ID, `vX.Y.Z-k.N`, the full lowercase commit (40 hex digits) and the
+verified registry root (64 lowercase hex digits), not the image config ID.
+Only a successful `latest` readback produces a receipt, including on a matching
+retry. Repairing an older release leaves the receipt job skipped. The run title
+alone is not proof of promotion.
 
 For recovery within the artifact retention window, run **Publish downstream
 Docker image** from `kate/develop` with `build_run` set to the **original
 successful tag build run ID**, not the publisher run ID. Check existing aliases
 first. Never move the Git tag or rebuild just to repeat publication. A failed
-verification can follow a successful push; reconcile the registry before retrying.
+verification can follow a successful push; reconcile all three immutable names
+and `latest` before retrying. If `latest` is absent, recover the newest approved
+publication first.
 
 For a rehearsal, run **Downstream regression and image** on `kate/develop`
 with `release_tag` **empty**. The artifact and image use `sha-<full-commit>`
