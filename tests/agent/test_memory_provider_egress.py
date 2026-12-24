@@ -66,14 +66,19 @@ def _provider_sees_card_text(messages):
     return _CARD_TEXT in wire or _CARD_ATTR in wire or "wisdom-share" in wire
 
 
-@pytest.mark.parametrize("repaired", [False, True], ids=["original", "repaired-history"])
-def test_plugin_card_display_data_is_stripped_from_all_memory_provider_egress(repaired):
+@pytest.mark.parametrize("history", ["original", "repaired", "legacy-merged"])
+def test_plugin_card_display_data_is_stripped_from_all_memory_provider_egress(history):
     row = _card_row()
     messages = [row]
-    if repaired:
+    if history == "legacy-merged":
+        # Older repairs reclassified the card but left its display payload on the joined row.
+        row.pop("display_kind")
+        row["content"] += "\n\nhello"
+    if history == "repaired":
         messages.append({"role": "user", "content": "hello"})
-        assert repair_message_sequence(SimpleNamespace(), messages) == 1
-        assert "display_kind" not in messages[0]
+        assert repair_message_sequence(SimpleNamespace(), messages) == 0
+        assert messages[0]["display_kind"] == "plugin_card"
+        assert messages[1] == {"role": "user", "content": "hello"}
         assert messages[0]["display_metadata"]["display_text"] == _CARD_TEXT
     model_content = messages[0]["content"]
 
