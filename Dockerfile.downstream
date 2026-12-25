@@ -1,0 +1,18 @@
+# Thin source overlay on the verified upstream v1.1.1 release (linux/amd64).
+FROM nousresearch/hermes-agent@sha256:0f6a4bb65f7dafe51fdcb42428fb58bdb6d529de59299f2ebf24cb6ec03e11c1
+ARG SOURCE_COMMIT
+ARG SOURCE_DISTANCE=0
+LABEL org.opencontainers.image.source="https://github.com/kate-toc/hermes-agent" \
+      org.opencontainers.image.revision="${SOURCE_COMMIT}" \
+      org.opencontainers.image.version="1.1.1-downstream"
+USER root
+RUN python3 -c 'import json; s=json.load(open("/opt/hermes/install-stamp.json")); assert s["commit"]=="4f19896848cf7d09d934ec99c12f1c2e6c7de6ec" and s["baseVersion"]=="1.1.1", "unexpected upstream image"'
+COPY agent/agent_runtime_helpers.py agent/message_metadata.py /opt/hermes/agent/
+COPY gateway/plugin_cards.py /opt/hermes/gateway/
+COPY session_rules/turns.py /opt/hermes/session_rules/
+COPY hermes_cli/profiles.py hermes_cli/profile_provisioning.py hermes_cli/config_defaults.py /opt/hermes/hermes_cli/
+RUN /opt/hermes/.venv/bin/python /opt/hermes/scripts/write_install_stamp.py --output /opt/hermes/install-stamp.json \
+    --commit "${SOURCE_COMMIT}" --base-version 1.1.1 --distance "${SOURCE_DISTANCE}" \
+    --source ci --distribution docker --update-mechanism external
+RUN python3 -c 'import json, pathlib; stamp=pathlib.Path("/opt/hermes/install-stamp.json"); s=json.loads(stamp.read_text()); s["pmRuntime"]="/opt/hermes/pm-runtime"; stamp.write_text(json.dumps(s)+"\n"); p=pathlib.Path("/etc/hermes/image-provenance.json"); c=json.loads(p.read_text()); c.update(image="kate-toc/hermes-agent", revision=s["commit"], version=s["baseVersion"]); p.write_text(json.dumps(c,sort_keys=True)+"\n"); p.chmod(0o444)' \
+    && /opt/hermes/.venv/bin/python -c 'from pm.runtime import _resident_runtime; assert _resident_runtime() is not None'

@@ -24,10 +24,11 @@ from collections import deque
 from typing import Any, Mapping, Optional
 
 from gateway.config import Platform
+from session_rules.turns import PLUGIN_CARD_DISPLAY_KIND
 
 logger = logging.getLogger(__name__)
 
-DISPLAY_KIND = "plugin_card"
+DISPLAY_KIND = PLUGIN_CARD_DISPLAY_KIND
 PRODUCER = "plugin-card"
 TEXT_MAX = 2000  # session_automation._DISPLAY_TEXT_LIMIT
 ATTRS_MAX_KEYS = 16
