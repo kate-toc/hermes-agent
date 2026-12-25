@@ -1,9 +1,9 @@
 # Maintaining the kate-toc Hermes fork
 
 Start work on **`kate/develop`**, not `main`. This tree targets upstream
-[`v1.1.0`](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.0)
-(`064c0c9df2d1df27a813b5978bcd11fd757dcb2d`). The release branch carries
-`kate/develop` at `19575bd658608d15b80a1baac3aef6d964935ee1` from v1.0.8.
+[`v1.1.1`](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.1)
+(`4f19896848cf7d09d934ec99c12f1c2e6c7de6ec`). The release branch carries
+`kate/develop` at `8f0f7699f085098b27833453122291f2693c6c79` from v1.1.0.
 The branch alone does not change the adopted base or the deployed image.
 
 ## Branches and daily work
@@ -72,7 +72,7 @@ Deploy only by verified digest, under separate approval.
 
 ### Automatic Docker builds and GHCR publication
 
-Push one new annotated `v1.1.0-k.N` tag at a time to the fork. The tagged
+Push one new annotated `v1.1.1-k.N` tag at a time to the fork. The tagged
 commit must contain the [workflow](../.github/workflows/downstream.yml), be
 on the first-parent history of `kate/develop` after the adopted upstream tag,
 and not have a CI-skip marker. Git tags are repository-wide, so the workflow
@@ -187,12 +187,22 @@ Run regression and Docker integration tests, verify the source SHA, install
 stamp and image digest, and check affected Desktop behavior. A clean merge
 alone is not acceptance. Do not enable upstream publishing or paid runners.
 
-Promotion stays outside public CI: verify architecture and source identity; run
-isolated smoke checks; quiesce writers; fully verify a consistent protected state
+Promotion stays outside public CI. The independent poller verifies the publication
+receipt and image identity before deployment. Quiesce writers; verify a protected state
 backup; preserve runtime config and secrets; deploy by immutable digest; verify
 authentication, tools, supervision and state integrity. Keep the previous image
 and compatible backup. Retire startup patching only after verifying the built-in
 behavior. Never restore state over live writers.
+
+## v1.1.1 upgrade
+
+Mirror upstream tag object `434000ac3d9fd14eb6ee118aba841528da4fc382` unchanged.
+The Linux/amd64 manifest `sha256:0f6a4bb65f7dafe51fdcb42428fb58bdb6d529de59299f2ebf24cb6ec03e11c1`
+has a matching install stamp; its legacy marker still reports 1.0.6. Retain the
+marker correction and all four patches. The image check covers all seven changed
+runtime Python files. Run `python .github/scripts/check-downstream-ghcr.py`
+separately with PyYAML and jq; it tests the publisher, not the installed service.
+Exercise the upstream native sign-in fix alongside the Desktop checks below.
 
 ## v1.1.0 upgrade
 
