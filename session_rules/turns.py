@@ -1670,14 +1670,11 @@ def _merge_consecutive_users(messages: list[dict]) -> tuple[list[dict], int]:
         if (
             prev is not None and prev.get("role") == "user"
             and isinstance(msg, dict) and msg.get("role") == "user"
-            # A summary carrier followed by a new user row is a deliberate durable shape after
-            # retry/rewind; never mutate the persisted carrier (sanitizers merge copies later).
+            # Preserve summary carriers across retry/rewind; only the provider copy may merge them.
             and split_user_originated_turn(prev)[0] is None
-            # A /steer row that ended the previous run is already persisted; merging the next
-            # prompt into it would rewrite it in place and re-break replay parity.
+            # Merging into a persisted /steer or card would rewrite the previous run on replay.
             and prev.get("display_kind") not in (STEER_DISPLAY_KIND, PLUGIN_CARD_DISPLAY_KIND)
-            # A card is its own durable note, never part of a prompt or another card.
-            # The send-only sanitizer still joins adjacent user rows on the provider copy.
+            # Keep each incoming card as a separate durable note, even after another card.
             and msg.get("display_kind") != PLUGIN_CARD_DISPLAY_KIND
             # Plain-text only, and never a passive (``observed``) row into an addressed turn: the merged
             # row keeps observed=True, so replay would fold the addressed text into the group context.
